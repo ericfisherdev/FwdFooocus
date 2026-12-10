@@ -11,6 +11,7 @@ from modules.patch import PatchSettings, patch_settings, patch_all
 import modules.config
 import modules.model_family
 import modules.model_family_detection
+from modules.scheduler_resolution import ModelSamplingPatch, resolve_scheduler
 
 patch_all()
 
@@ -1036,24 +1037,24 @@ def worker():
     def patch_edm(unet, scheduler_name):
         return core.opModelSamplingContinuousEDM.patch(unet, scheduler_name, 120.0, 0.002)[0]
 
+    MODEL_SAMPLING_PATCHERS = {
+        ModelSamplingPatch.LCM: patch_discrete,
+        ModelSamplingPatch.TCD: patch_discrete,
+        ModelSamplingPatch.EDM_PLAYGROUND_V2_5: patch_edm,
+    }
+
     def patch_samplers(async_task):
-        final_scheduler_name = async_task.scheduler_name
+        resolved = resolve_scheduler(async_task.sampler_name, async_task.scheduler_name)
+        patcher = MODEL_SAMPLING_PATCHERS.get(resolved.model_sampling_patch)
 
-        if async_task.scheduler_name in ['lcm', 'tcd']:
-            final_scheduler_name = 'sgm_uniform'
+        if patcher is not None:
+            sampling_name = resolved.model_sampling_patch.value
             if pipeline.final_unet is not None:
-                pipeline.final_unet = patch_discrete(pipeline.final_unet, async_task.scheduler_name)
+                pipeline.final_unet = patcher(pipeline.final_unet, sampling_name)
             if pipeline.final_refiner_unet is not None:
-                pipeline.final_refiner_unet = patch_discrete(pipeline.final_refiner_unet, async_task.scheduler_name)
+                pipeline.final_refiner_unet = patcher(pipeline.final_refiner_unet, sampling_name)
 
-        elif async_task.scheduler_name == 'edm_playground_v2.5':
-            final_scheduler_name = 'karras'
-            if pipeline.final_unet is not None:
-                pipeline.final_unet = patch_edm(pipeline.final_unet, async_task.scheduler_name)
-            if pipeline.final_refiner_unet is not None:
-                pipeline.final_refiner_unet = patch_edm(pipeline.final_refiner_unet, async_task.scheduler_name)
-
-        return final_scheduler_name
+        return resolved.sigma_schedule
 
     def set_hyper_sd_defaults(async_task, current_progress, advance_progress=False):
         print('Enter Hyper-SD mode.')
