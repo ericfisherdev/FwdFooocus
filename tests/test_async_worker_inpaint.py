@@ -282,6 +282,23 @@ class TestEnhanceDetectionSkipMessage:
         assert message is None
 
 
+class TestSavedImageResolution:
+    """FWDF-215: the logged Resolution is the saved image's size, not the
+    size of the latent crop inpainting diffuses."""
+
+    def test_landscape_image_reports_width_then_height(self):
+        image = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        assert async_worker._saved_image_resolution(image) == (1920, 1080)
+
+    def test_portrait_image_reports_width_then_height(self):
+        image = np.zeros((1920, 1080, 3), dtype=np.uint8)
+        assert async_worker._saved_image_resolution(image) == (1080, 1920)
+
+    def test_values_are_plain_ints_so_the_logged_tuple_round_trips(self):
+        image = np.zeros((768, 1344, 3), dtype=np.uint8)
+        assert str(async_worker._saved_image_resolution(image)) == '(1344, 768)'
+
+
 if __name__ == '__main__':
     # Pytest-style test classes (no unittest.TestCase inheritance) need the
     # pytest runner for direct execution; unittest.main() would collect zero.
