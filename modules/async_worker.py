@@ -337,6 +337,18 @@ def _native_resolution_range(base_model_name):
     ).native_resolution_range
 
 
+def _saved_image_resolution(image: np.ndarray) -> tuple[int, int]:
+    """(width, height) of an HWC image array as it is written to disk.
+
+    Logged instead of the diffusion width/height because the two differ for
+    inpainting: diffusion runs on a crop around the mask rescaled to the
+    model's native area, and InpaintWorker.post_process() pastes the result
+    back into the full-size input image.
+    """
+    height, width = image.shape[:2]
+    return width, height
+
+
 def _controlnet_family(base_model_name: str):
     """The family every ControlNet routing decision (which checkpoint loader
     to use, which control types are available) must dispatch on -- the
@@ -535,7 +547,7 @@ def worker():
             progressbar(async_task, current_progress, 'Checking for NSFW content ...')
             imgs = default_censor(imgs)
         progressbar(async_task, current_progress, f'Saving image {current_task_id + 1}/{total_count} to system ...')
-        img_paths = save_and_log(async_task, height, imgs, task, use_expansion, width, loras, persist_image)
+        img_paths = save_and_log(async_task, imgs, task, use_expansion, loras, persist_image)
         yield_result(async_task, img_paths, current_progress, async_task.black_out_nsfw, False,
                      do_not_show_finished_images=not show_intermediate_results or async_task.disable_intermediate_results)
 
@@ -551,7 +563,7 @@ def worker():
             async_task.adaptive_cfg
         )
 
-    def save_and_log(async_task, height, imgs, task, use_expansion, width, loras, persist_image=True) -> list:
+    def save_and_log(async_task, imgs, task, use_expansion, loras, persist_image=True) -> list:
         img_paths = []
         for x in imgs:
             d = [('Prompt', 'prompt', task['log_positive_prompt']),
@@ -561,7 +573,7 @@ def worker():
                   str(task['styles'] if not use_expansion else [fooocus_expansion] + task['styles'])),
                  ('Performance', 'performance', async_task.performance_label),
                  ('Steps', 'steps', async_task.steps),
-                 ('Resolution', 'resolution', str((width, height))),
+                 ('Resolution', 'resolution', str(_saved_image_resolution(x))),
                  ('Guidance Scale', 'guidance_scale', async_task.cfg_scale),
                  ('Sharpness', 'sharpness', async_task.sharpness),
                  ('ADM Guidance', 'adm_guidance', str((
